@@ -1,0 +1,5 @@
+<resources>
+    <style name="Theme.AssistantMenu" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="colorAccent">#0B57D0</item>
+    </style>
+</resources>

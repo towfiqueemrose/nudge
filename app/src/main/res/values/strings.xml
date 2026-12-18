@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Assistant Menu Clone</string>
+    <string name="accessibility_description">Adds a floating assistant menu with shortcuts for navigation, volume, brightness and accessibility actions.</string>
+</resources>

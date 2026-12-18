@@ -1,0 +1,118 @@
+package com.example.assistantmenu
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.provider.Settings
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.LinearLayout
+import android.widget.SeekBar
+import android.widget.Switch
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+
+/** In-app configuration screen that mirrors the real Assistant menu settings. */
+class SettingsActivity : AppCompatActivity() {
+
+    private lateinit var prefs: Prefs
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_settings)
+        title = "Assistant menu"
+        prefs = Prefs(this)
+
+        findViewById<TextView>(R.id.statusText).text = if (isServiceEnabled()) {
+            "Status: accessibility service is ON"
+        } else {
+            "Status: service is OFF — enable it in Accessibility settings"
+        }
+
+        findViewById<Button>(R.id.btnAccessibility).setOnClickListener {
+            runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                .onFailure { toast("Could not open Accessibility settings") }
+        }
+
+        findViewById<Button>(R.id.btnWriteSettings).setOnClickListener {
+            runCatching {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                        Uri.parse("package:$packageName"),
+                    ),
+                )
+            }.onFailure { toast("Could not open Modify system settings") }
+        }
+
+        findViewById<Switch>(R.id.switchEnabled).apply {
+            isChecked = prefs.enabled
+            setOnCheckedChangeListener { _, checked ->
+                prefs.enabled = checked
+                sendRefresh()
+            }
+        }
+
+        findViewById<LinearLayout>(R.id.itemsContainer).apply {
+            removeAllViews()
+            MenuAction.entries.forEach { action ->
+                addView(
+                    CheckBox(this@SettingsActivity).apply {
+                        text = action.label
+                        isChecked = prefs.isSelected(action.key)
+                        setOnCheckedChangeListener { _, checked ->
+                            prefs.setSelected(action.key, checked)
+                            sendRefresh()
+                        }
+                    },
+                )
+            }
+        }
+
+        findViewById<SeekBar>(R.id.seekOpacity).apply {
+            max = Prefs.MAX_OPACITY - Prefs.MIN_OPACITY
+            progress = prefs.opacity - Prefs.MIN_OPACITY
+            setOnSeekBarChangeListener(simpleSeekListener { progress ->
+                prefs.opacity = Prefs.MIN_OPACITY + progress
+                findViewById<TextView>(R.id.opacityValue).text = "${prefs.opacity}%"
+                sendRefresh()
+            })
+        }
+        findViewById<TextView>(R.id.opacityValue).text = "${prefs.opacity}%"
+
+        findViewById<SeekBar>(R.id.seekSize).apply {
+            max = Prefs.MAX_SIZE_DP - Prefs.MIN_SIZE_DP
+            progress = prefs.buttonSizeDp - Prefs.MIN_SIZE_DP
+            setOnSeekBarChangeListener(simpleSeekListener { progress ->
+                prefs.buttonSizeDp = Prefs.MIN_SIZE_DP + progress
+                findViewById<TextView>(R.id.sizeValue).text = "${prefs.buttonSizeDp} dp"
+                sendRefresh()
+            })
+        }
+        findViewById<TextView>(R.id.sizeValue).text = "${prefs.buttonSizeDp} dp"
+
+        findViewById<Button>(R.id.btnReset).setOnClickListener {
+            prefs.resetPosition()
+            sendRefresh()
+            toast("Button position reset")
+        }
+    }
+
+    private fun simpleSeekListener(onChange: (Int) -> Unit) = object : SeekBar.OnSeekBarChangeListener {
+        override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
+            if (fromUser) onChange(progress)
+        }
+
+        override fun onStartTrackingTouch(seekBar: SeekBar) = Unit
+        override fun onStopTrackingTouch(seekBar: SeekBar) = Unit
+    }
+
+    private fun isServiceEnabled(): Boolean = isAssistantServiceEnabled(this)
+
+    private fun sendRefresh() {
+        sendBroadcast(Intent(AssistantService.ACTION_REFRESH).setPackage(packageName))
+    }
+
+    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+}
