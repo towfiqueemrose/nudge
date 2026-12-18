@@ -35,16 +35,8 @@ class SettingsActivity : AppCompatActivity() {
                 .onFailure { toast("Could not open Accessibility settings") }
         }
 
-        findViewById<Button>(R.id.btnWriteSettings).setOnClickListener {
-            runCatching {
-                startActivity(
-                    Intent(
-                        Settings.ACTION_MANAGE_WRITE_SETTINGS,
-                        Uri.parse("package:$packageName"),
-                    ),
-                )
-            }.onFailure { toast("Could not open Modify system settings") }
-        }
+        findViewById<Button>(R.id.btnWriteSettings).setOnClickListener { openWriteSettings() }
+        handleWriteSettingsIntent()
 
         findViewById<Switch>(R.id.switchEnabled).apply {
             isChecked = prefs.enabled
@@ -110,9 +102,43 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun isServiceEnabled(): Boolean = isAssistantServiceEnabled(this)
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleWriteSettingsIntent()
+    }
+
+    private fun handleWriteSettingsIntent() {
+        if (intent.getBooleanExtra(EXTRA_OPEN_WRITE_SETTINGS, false)) {
+            intent.removeExtra(EXTRA_OPEN_WRITE_SETTINGS)
+            openWriteSettings()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        findViewById<TextView>(R.id.writeSettingsStatus).text = if (Settings.System.canWrite(this)) {
+            "Status: granted — brightness and rotation tiles will work"
+        } else {
+            "Status: not granted — tap the button above"
+        }
+    }
+
+    private fun openWriteSettings() {
+        runCatching {
+            startActivity(
+                Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")),
+            )
+        }.onFailure { toast("Could not open Modify system settings") }
+    }
+
     private fun sendRefresh() {
         sendBroadcast(Intent(AssistantService.ACTION_REFRESH).setPackage(packageName))
     }
 
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+
+    companion object {
+        const val EXTRA_OPEN_WRITE_SETTINGS = "open_write_settings"
+    }
 }

@@ -114,25 +114,50 @@ class AssistantService : AccessibilityService() {
     }
 
     private fun toggleBrightness() {
-        if (!Settings.System.canWrite(this)) {
-            toast("Grant 'Modify system settings' in the app first")
+        if (!canWriteSystemSettings()) {
+            requestWriteSettings("brightness")
             return
+        }
+        // Auto brightness ignores a manual value, so switch to manual first.
+        runCatching {
+            Settings.System.putInt(
+                contentResolver,
+                Settings.System.SCREEN_BRIGHTNESS_MODE,
+                Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL,
+            )
         }
         val current = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 120)
         val next = if (current < 120) 200 else 60
-        Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, next)
+        runCatching {
+            Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, next)
+        }
         toast("Brightness set to $next")
     }
 
     private fun toggleRotation() {
-        if (!Settings.System.canWrite(this)) {
-            toast("Grant 'Modify system settings' in the app first")
+        if (!canWriteSystemSettings()) {
+            requestWriteSettings("auto-rotate")
             return
         }
         val current = Settings.System.getInt(contentResolver, Settings.System.ACCELEROMETER_ROTATION, 1)
         val next = if (current == 1) 0 else 1
         Settings.System.putInt(contentResolver, Settings.System.ACCELEROMETER_ROTATION, next)
         toast("Auto-rotate ${if (next == 1) "on" else "off"}")
+    }
+
+    private fun canWriteSystemSettings(): Boolean = Settings.System.canWrite(this)
+
+    private fun requestWriteSettings(feature: String) {
+        toast("Grant 'Modify system settings' to use $feature")
+        startActivity(
+            Intent(this, SettingsActivity::class.java)
+                .addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP,
+                )
+                .putExtra(SettingsActivity.EXTRA_OPEN_WRITE_SETTINGS, true),
+        )
     }
 
     private fun clickAt(x: Float, y: Float) {

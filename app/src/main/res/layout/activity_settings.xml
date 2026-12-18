@@ -35,7 +35,13 @@
             android:id="@+id/btnWriteSettings"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Grant modify system settings" />
+            android:text="Grant brightness / rotation control" />
+
+        <TextView
+            android:id="@+id/writeSettingsStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="13sp" />
 
         <Switch
             android:id="@+id/switchEnabled"
