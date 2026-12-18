@@ -1,5 +1,6 @@
 package com.example.assistantmenu
 
+import android.app.NotificationManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -36,7 +37,8 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         findViewById<Button>(R.id.btnWriteSettings).setOnClickListener { openWriteSettings() }
-        handleWriteSettingsIntent()
+        findViewById<Button>(R.id.btnDndAccess).setOnClickListener { openDndSettings() }
+        handlePermissionIntents()
 
         findViewById<Switch>(R.id.switchEnabled).apply {
             isChecked = prefs.enabled
@@ -105,13 +107,16 @@ class SettingsActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleWriteSettingsIntent()
+        handlePermissionIntents()
     }
 
-    private fun handleWriteSettingsIntent() {
+    private fun handlePermissionIntents() {
         if (intent.getBooleanExtra(EXTRA_OPEN_WRITE_SETTINGS, false)) {
             intent.removeExtra(EXTRA_OPEN_WRITE_SETTINGS)
             openWriteSettings()
+        } else if (intent.getBooleanExtra(EXTRA_OPEN_DND_SETTINGS, false)) {
+            intent.removeExtra(EXTRA_OPEN_DND_SETTINGS)
+            openDndSettings()
         }
     }
 
@@ -119,6 +124,12 @@ class SettingsActivity : AppCompatActivity() {
         super.onResume()
         findViewById<TextView>(R.id.writeSettingsStatus).text = if (Settings.System.canWrite(this)) {
             "Status: granted — brightness and rotation tiles will work"
+        } else {
+            "Status: not granted — tap the button above"
+        }
+        val notificationManager = getSystemService(NotificationManager::class.java)
+        findViewById<TextView>(R.id.dndStatus).text = if (notificationManager.isNotificationPolicyAccessGranted) {
+            "Status: granted — Mute mode will work"
         } else {
             "Status: not granted — tap the button above"
         }
@@ -132,6 +143,12 @@ class SettingsActivity : AppCompatActivity() {
         }.onFailure { toast("Could not open Modify system settings") }
     }
 
+    private fun openDndSettings() {
+        runCatching {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+        }.onFailure { toast("Could not open Do Not Disturb access") }
+    }
+
     private fun sendRefresh() {
         sendBroadcast(Intent(AssistantService.ACTION_REFRESH).setPackage(packageName))
     }
@@ -140,5 +157,6 @@ class SettingsActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_OPEN_WRITE_SETTINGS = "open_write_settings"
+        const val EXTRA_OPEN_DND_SETTINGS = "open_dnd_settings"
     }
 }

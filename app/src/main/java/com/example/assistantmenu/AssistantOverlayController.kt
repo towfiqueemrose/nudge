@@ -6,6 +6,7 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
+import android.media.AudioManager
 import android.provider.Settings
 import android.util.DisplayMetrics
 import android.util.Log
@@ -35,7 +36,10 @@ class AssistantOverlayController(
     private val onAction: (MenuAction) -> Unit,
     private val onPointerTap: (Float, Float) -> Unit,
     private val onBrightnessChange: (Int) -> Unit,
+    private val onVolumeChange: (Int) -> Unit,
+    private val onRingerMode: (Int) -> Unit,
 ) {
+    private val audio: AudioManager = context.getSystemService(AudioManager::class.java)
     private val night: Boolean =
         context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
             android.content.res.Configuration.UI_MODE_NIGHT_YES
@@ -49,10 +53,14 @@ class AssistantOverlayController(
 
     private lateinit var brightnessSeek: SeekBar
     private lateinit var brightnessValue: TextView
+    private lateinit var volumeSeek: SeekBar
+    private lateinit var volumeValue: TextView
     private val tileViews = mutableListOf<View>()
     private val buttonView: View = createButton()
     private val panelCard: LinearLayout = createCard()
     private val brightnessCard: LinearLayout = createBrightnessCard()
+    private val volumeCard: LinearLayout = createVolumeCard()
+    private val ringerCard: LinearLayout = createRingerCard()
     private val panelRoot: FrameLayout = createPanelRoot()
     private var pointerView: View? = null
 
@@ -212,11 +220,14 @@ class AssistantOverlayController(
         setOnClickListener {
             Log.i(TAG, "tile clicked: ${action.key}")
             onAction(action)
-            if (action.key == "brightness") {
-                showBrightnessPopup()
-            } else {
-                // Hiding on the same input event can let the touch fall through to the app behind.
-                panelRoot.postDelayed({ hidePanel() }, 120L)
+            when (action.key) {
+                "brightness" -> showBrightnessPopup()
+                "volume" -> showVolumePopup()
+                "ringer" -> showRingerPopup()
+                else -> {
+                    // Hiding on the same input event can let the touch fall through to the app behind.
+                    panelRoot.postDelayed({ hidePanel() }, 120L)
+                }
             }
         }
         addView(
@@ -334,12 +345,137 @@ class AssistantOverlayController(
 
     private fun brightnessPercent(value: Int): Int = value * 100 / 255
 
+    private fun createVolumeCard(): LinearLayout = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER_HORIZONTAL
+        isClickable = true
+        isFocusable = true
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(20).toFloat()
+            setColor(panelColor)
+        }
+        elevation = dp(8).toFloat()
+        setPadding(dp(16), dp(16), dp(16), dp(16))
+
+        addView(TextView(context).apply {
+            text = "Volume"
+            setTextColor(textColor)
+            textSize = 17f
+            gravity = Gravity.CENTER
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val container = FrameLayout(context).apply {
+            addView(SeekBar(context).apply {
+                this.max = max
+                progress = currentVolume()
+                rotation = 270f
+                thumbTintList = ColorStateList.valueOf(accentColor)
+                progressTintList = ColorStateList.valueOf(accentColor)
+                progressBackgroundTintList = ColorStateList.valueOf(
+                    if (night) Color.parseColor("#666666") else Color.parseColor("#CCCCCC"),
+                )
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
+                        volumeValue.text = "${progress * 100 / max}%"
+                        if (fromUser) {
+                            Log.i(TAG, "volume set to $progress")
+                            onVolumeChange(progress)
+                        }
+                    }
+
+                    override fun onStartTrackingTouch(seekBar: SeekBar) = Unit
+                    override fun onStopTrackingTouch(seekBar: SeekBar) = Unit
+                })
+                volumeSeek = this
+            }, FrameLayout.LayoutParams(dp(220), dp(56), Gravity.CENTER))
+        }
+        addView(container, LinearLayout.LayoutParams(dp(64), dp(220)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            topMargin = dp(12)
+            bottomMargin = dp(8)
+        })
+
+        volumeValue = TextView(context).apply {
+            text = "${currentVolume() * 100 / max}%"
+            setTextColor(textColor)
+            textSize = 15f
+            gravity = Gravity.CENTER
+        }
+        addView(volumeValue, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ))
+    }
+
+    private fun createRingerCard(): LinearLayout = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER_HORIZONTAL
+        isClickable = true
+        isFocusable = true
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(20).toFloat()
+            setColor(panelColor)
+        }
+        elevation = dp(8).toFloat()
+        setPadding(dp(20), dp(16), dp(20), dp(16))
+
+        addView(TextView(context).apply {
+            text = "Sound mode"
+            setTextColor(textColor)
+            textSize = 17f
+            gravity = Gravity.CENTER
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+        addView(TextView(context).apply {
+            text = "Current: ${ringerName()}"
+            setTextColor(textColor)
+            textSize = 13f
+            gravity = Gravity.CENTER
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(6)
+            bottomMargin = dp(10)
+        })
+
+        listOf(
+            "General" to AudioManager.RINGER_MODE_NORMAL,
+            "Vibrate" to AudioManager.RINGER_MODE_VIBRATE,
+            "Mute" to AudioManager.RINGER_MODE_SILENT,
+        ).forEach { (name, mode) ->
+            addView(Button(context).apply {
+                text = name
+                tag = "ringer:$name"
+                setOnClickListener {
+                    Log.i(TAG, "ringer mode: $name")
+                    onRingerMode(mode)
+                    panelRoot.postDelayed({ hidePanel() }, 120L)
+                }
+            }, LinearLayout.LayoutParams(dp(150), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                bottomMargin = dp(6)
+            })
+        }
+    }
+
+    private fun currentVolume(): Int =
+        audio.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC))
+
+    private fun ringerName(): String = when (audio.ringerMode) {
+        AudioManager.RINGER_MODE_VIBRATE -> "Vibrate"
+        AudioManager.RINGER_MODE_SILENT -> "Mute"
+        else -> "General"
+    }
+
     private fun createPanelRoot(): FrameLayout = FrameLayout(context).apply {
         setOnClickListener { postDelayed({ hidePanel() }, 120L) }
         isClickable = true
         addView(panelCard, cardLayoutParams())
-        brightnessCard.visibility = View.GONE
-        addView(brightnessCard, cardLayoutParams())
+        listOf(brightnessCard, volumeCard, ringerCard).forEach {
+            it.visibility = View.GONE
+            addView(it, cardLayoutParams())
+        }
     }
 
     private fun cardLayoutParams() = FrameLayout.LayoutParams(
@@ -352,6 +488,8 @@ class AssistantOverlayController(
         if (!added) return
         panelCard.visibility = View.VISIBLE
         brightnessCard.visibility = View.GONE
+        volumeCard.visibility = View.GONE
+        ringerCard.visibility = View.GONE
         showCard(panelCard, "panel")
         panelCard.post {
             tileViews.forEach { tile ->
@@ -366,6 +504,8 @@ class AssistantOverlayController(
         if (!added) return
         panelCard.visibility = View.GONE
         brightnessCard.visibility = View.VISIBLE
+        volumeCard.visibility = View.GONE
+        ringerCard.visibility = View.GONE
         if (::brightnessSeek.isInitialized) {
             brightnessSeek.progress = currentBrightness() - 1
         }
@@ -383,6 +523,50 @@ class AssistantOverlayController(
                 brightnessSeek.getGlobalVisibleRect(rect)
                 Log.i(TAG, "brightness slider visible=$rect")
             }
+        }
+    }
+
+    private fun showVolumePopup() {
+        if (!added) return
+        panelCard.visibility = View.GONE
+        brightnessCard.visibility = View.GONE
+        ringerCard.visibility = View.GONE
+        volumeCard.visibility = View.VISIBLE
+        if (::volumeSeek.isInitialized) {
+            volumeSeek.progress = currentVolume()
+        }
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        volumeValue.text = "${currentVolume() * 100 / max}%"
+        showCard(volumeCard, "volume popup")
+        volumeCard.post {
+            val rect = android.graphics.Rect()
+            volumeSeek.getGlobalVisibleRect(rect)
+            Log.i(TAG, "volume slider visible=$rect")
+        }
+    }
+
+    private fun showRingerPopup() {
+        if (!added) return
+        panelCard.visibility = View.GONE
+        brightnessCard.visibility = View.GONE
+        volumeCard.visibility = View.GONE
+        ringerCard.visibility = View.VISIBLE
+        showCard(ringerCard, "sound mode popup")
+        ringerCard.post {
+            ringerCard.forEachDescendant { view ->
+                val tag = view.tag as? String ?: return@forEachDescendant
+                val loc = IntArray(2)
+                view.getLocationOnScreen(loc)
+                Log.i(TAG, "ringer button $tag screen=${loc[0]},${loc[1]} ${view.width}x${view.height}")
+            }
+        }
+    }
+
+    private fun android.view.ViewGroup.forEachDescendant(action: (android.view.View) -> Unit) {
+        (0 until childCount).forEach { i ->
+            val child = getChildAt(i)
+            action(child)
+            if (child is android.view.ViewGroup) child.forEachDescendant(action)
         }
     }
 

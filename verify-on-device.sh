@@ -86,5 +86,68 @@ sleep 0.4
     && echo "PASS: brightness slider popup opened" \
     || { echo "FAIL: brightness popup did not open"; exit 1; }
 
+tile_center() {
+    "${ADB[@]}" logcat -d -s AssistantMenu:I | python3 -c '
+import re, sys
+m = re.search(r"tile tile:" + re.escape(sys.argv[1]) + r" screen=(\d+),(\d+) (\d+)x(\d+)", sys.stdin.read())
+if not m:
+    raise SystemExit("tile not found: " + sys.argv[1])
+x, y, w, h = map(int, m.groups())
+print(x + w // 2, y + h // 2)
+' "$1"
+}
+
+open_panel() {
+    # Dismiss any popup left open by the previous check.
+    "${ADB[@]}" shell input keyevent KEYCODE_HOME
+    sleep 0.2
+    "${ADB[@]}" shell input tap 100 400
+    sleep 0.2
+    "${ADB[@]}" logcat -c
+    "${ADB[@]}" shell input tap $((BX + BW / 2)) $((BY + BH / 2))
+    sleep 0.35
+}
+
+# Volume tile should replace the panel with its own slider popup.
+open_panel
+read -r VX VY <<<"$(tile_center volume)"
+"${ADB[@]}" shell input tap "$VX" "$VY"
+sleep 0.4
+"${ADB[@]}" logcat -d -s AssistantMenu:I | grep -q "volume popup shown" \
+    && echo "PASS: volume slider popup opened" \
+    || { echo "FAIL: volume popup did not open"; exit 1; }
+
+# Sound mode tile should show the three mode buttons.
+open_panel
+read -r RX RY <<<"$(tile_center ringer)"
+"${ADB[@]}" shell input tap "$RX" "$RY"
+sleep 0.4
+LOG=$("${ADB[@]}" logcat -d -s AssistantMenu:I)
+echo "$LOG" | grep -q "sound mode popup shown" || { echo "FAIL: sound popup did not open"; exit 1; }
+for mode in General Vibrate Mute; do
+    echo "$LOG" | grep -q "ringer button ringer:$mode screen=" \
+        || { echo "FAIL: $mode button not shown"; exit 1; }
+done
+echo "PASS: sound mode popup opened with General / Vibrate / Mute"
+
+read -r GX GY GW GH <<<"$(echo "$LOG" | python3 -c '
+import re, sys
+m = re.search(r"ringer button ringer:General screen=(\d+),(\d+) (\d+)x(\d+)", sys.stdin.read())
+if not m:
+    raise SystemExit("General button log not found")
+print(*m.groups())
+')"
+"${ADB[@]}" shell input tap $((GX + GW / 2)) $((GY + GH / 2))
+sleep 0.4
+LOG=$("${ADB[@]}" logcat -d -s AssistantMenu:I)
+if echo "$LOG" | grep -q "ringer write 2 result=true"; then
+    echo "PASS: General sound mode applied"
+elif echo "$LOG" | grep -q "requesting DND access for sound mode"; then
+    echo "PASS: sound mode permission flow opened (permission not granted after fresh install)"
+else
+    echo "FAIL: General sound mode did nothing"
+    exit 1
+fi
+
 "${ADB[@]}" exec-out screencap -p > /tmp/opencode/assistant-menu-final.png
 echo "Screenshot: /tmp/opencode/assistant-menu-final.png"

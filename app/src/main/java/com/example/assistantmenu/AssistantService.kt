@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Path
+import android.app.NotificationManager
 import android.media.AudioManager
 import android.os.Build
 import android.provider.Settings
@@ -66,6 +67,8 @@ class AssistantService : AccessibilityService() {
             onAction = ::handleAction,
             onPointerTap = ::clickAt,
             onBrightnessChange = ::setBrightness,
+            onVolumeChange = ::setVolume,
+            onRingerMode = ::setRingerMode,
         ).also { it.show() }
     }
 
@@ -77,8 +80,8 @@ class AssistantService : AccessibilityService() {
             "recents" -> performGlobalAction(GLOBAL_ACTION_RECENTS)
             "notifications" -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
             "quick_settings" -> performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
-            "volume_up" -> adjustVolume(AudioManager.ADJUST_RAISE)
-            "volume_down" -> adjustVolume(AudioManager.ADJUST_LOWER)
+            // Volume and sound mode open their own popups from the overlay.
+            "volume", "ringer" -> Unit
             // The overlay turns this into the brightness slider popup.
             "brightness" -> Unit
             "rotation" -> toggleRotation()
@@ -110,9 +113,50 @@ class AssistantService : AccessibilityService() {
         }
     }
 
-    private fun adjustVolume(direction: Int) {
+    private fun setVolume(value: Int) {
         val audio = getSystemService(AudioManager::class.java)
-        audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, AudioManager.FLAG_SHOW_UI)
+        val target = value.coerceIn(0, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC))
+        val result = runCatching {
+            audio.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+        }
+        Log.i(
+            TAG,
+            "volume write $value->$target result=${result.isSuccess} " +
+                "actual=${audio.getStreamVolume(AudioManager.STREAM_MUSIC)} error=${result.exceptionOrNull()}",
+        )
+    }
+
+    private fun setRingerMode(mode: Int) {
+        val audio = getSystemService(AudioManager::class.java)
+        val notifications = getSystemService(NotificationManager::class.java)
+        if (
+            (mode == AudioManager.RINGER_MODE_SILENT || mode == AudioManager.RINGER_MODE_NORMAL) &&
+            !notifications.isNotificationPolicyAccessGranted
+        ) {
+            Log.i(TAG, "requesting DND access for sound mode")
+            toast("Grant Do Not Disturb access to use Mute")
+            startActivity(
+                Intent(this, SettingsActivity::class.java)
+                    .addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP,
+                    )
+                    .putExtra(SettingsActivity.EXTRA_OPEN_DND_SETTINGS, true),
+            )
+            return
+        }
+        // Mute engages Do Not Disturb, so General has to clear it before restoring sound.
+        if (mode == AudioManager.RINGER_MODE_NORMAL) {
+            runCatching {
+                notifications.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
+            }
+        }
+        val result = runCatching { audio.ringerMode = mode }
+        Log.i(
+            TAG,
+            "ringer write $mode result=${result.isSuccess} actual=${audio.ringerMode} error=${result.exceptionOrNull()}",
+        )
     }
 
     private fun setBrightness(value: Int) {

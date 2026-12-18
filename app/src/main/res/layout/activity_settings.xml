@@ -43,6 +43,18 @@
             android:layout_height="wrap_content"
             android:textSize="13sp" />
 
+        <Button
+            android:id="@+id/btnDndAccess"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Grant Do Not Disturb access (Mute mode)" />
+
+        <TextView
+            android:id="@+id/dndStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="13sp" />
+
         <Switch
             android:id="@+id/switchEnabled"
             android:layout_width="match_parent"

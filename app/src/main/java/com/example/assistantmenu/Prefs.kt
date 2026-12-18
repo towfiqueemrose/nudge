@@ -11,12 +11,17 @@ class Prefs(context: Context) {
         set(value) = sp.edit().putBoolean(KEY_ENABLED, value).apply()
 
     var selectedKeys: Set<String>
-        get() = sp.getString(KEY_SELECTED, null)
-            ?.split(KEY_SEPARATOR)
-            ?.filter { it.isNotBlank() && MenuAction.fromKey(it) != null }
-            ?.toSet()
-            ?.ifEmpty { MenuAction.DEFAULT_KEYS }
-            ?: MenuAction.DEFAULT_KEYS
+        get() {
+            val stored = sp.getString(KEY_SELECTED, null)
+                ?.split(KEY_SEPARATOR)
+                ?.map { if (it == "volume_up" || it == "volume_down") "volume" else it }
+                ?.filter { it.isNotBlank() && MenuAction.fromKey(it) != null }
+                ?.toSet()
+                ?.ifEmpty { MenuAction.DEFAULT_KEYS }
+                ?: MenuAction.DEFAULT_KEYS
+            // Older installs had two volume tiles and no sound-mode tile.
+            return if (stored.any { it == "volume" }) stored + "ringer" else stored
+        }
         set(value) = sp.edit().putString(KEY_SELECTED, value.joinToString(KEY_SEPARATOR)).apply()
 
     var opacity: Int

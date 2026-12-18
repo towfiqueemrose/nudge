@@ -10,8 +10,9 @@ class MenuItemsTest {
 
     @Test
     fun `defaults include navigation and device controls`() {
-        assertTrue(MenuAction.DEFAULT_KEYS.containsAll(listOf("back", "home", "recents", "volume_up", "power")))
+        assertTrue(MenuAction.DEFAULT_KEYS.containsAll(listOf("back", "home", "recents", "volume", "ringer", "power")))
         assertEquals(14, MenuAction.DEFAULT_KEYS.size)
+        assertFalse(MenuAction.DEFAULT_KEYS.contains("volume_up"))
     }
 
     @Test
