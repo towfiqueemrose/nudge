@@ -1,10 +1,12 @@
 package com.example.assistantmenu
 
 import android.content.Context
+import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
+import android.provider.Settings
 import android.util.DisplayMetrics
 import android.util.Log
 import android.util.TypedValue
@@ -12,9 +14,11 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.SeekBar
 import android.widget.TextView
 import kotlin.math.abs
 
@@ -30,6 +34,7 @@ class AssistantOverlayController(
     private val prefs: Prefs,
     private val onAction: (MenuAction) -> Unit,
     private val onPointerTap: (Float, Float) -> Unit,
+    private val onBrightnessChange: (Int) -> Unit,
 ) {
     private val night: Boolean =
         context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
@@ -42,9 +47,12 @@ class AssistantOverlayController(
 
     private val buttonSizePx: Int get() = dp(prefs.buttonSizeDp)
 
+    private lateinit var brightnessSeek: SeekBar
+    private lateinit var brightnessValue: TextView
     private val tileViews = mutableListOf<View>()
     private val buttonView: View = createButton()
     private val panelCard: LinearLayout = createCard()
+    private val brightnessCard: LinearLayout = createBrightnessCard()
     private val panelRoot: FrameLayout = createPanelRoot()
     private var pointerView: View? = null
 
@@ -204,8 +212,12 @@ class AssistantOverlayController(
         setOnClickListener {
             Log.i(TAG, "tile clicked: ${action.key}")
             onAction(action)
-            // Hiding on the same input event can let the touch fall through to the app behind.
-            panelRoot.postDelayed({ hidePanel() }, 120L)
+            if (action.key == "brightness") {
+                showBrightnessPopup()
+            } else {
+                // Hiding on the same input event can let the touch fall through to the app behind.
+                panelRoot.postDelayed({ hidePanel() }, 120L)
+            }
         }
         addView(
             ImageView(context).apply {
@@ -228,24 +240,159 @@ class AssistantOverlayController(
         )
     }
 
-    private fun createPanelRoot(): FrameLayout = FrameLayout(context).apply {
-        setOnClickListener { postDelayed({ hidePanel() }, 120L) }
+    private fun createBrightnessCard(): LinearLayout = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER_HORIZONTAL
         isClickable = true
-        addView(panelCard, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.WRAP_CONTENT,
-            FrameLayout.LayoutParams.WRAP_CONTENT,
-            Gravity.TOP or Gravity.START,
+        isFocusable = true
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(20).toFloat()
+            setColor(panelColor)
+        }
+        elevation = dp(8).toFloat()
+        setPadding(dp(16), dp(16), dp(16), dp(16))
+
+        addView(TextView(context).apply {
+            text = "Brightness"
+            setTextColor(textColor)
+            textSize = 17f
+            gravity = Gravity.CENTER
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+        if (Settings.System.canWrite(context)) {
+            val sliderContainer = FrameLayout(context).apply {
+                addView(SeekBar(context).apply {
+                    max = 254
+                    progress = currentBrightness() - 1
+                    rotation = 270f
+                    thumbTintList = ColorStateList.valueOf(accentColor)
+                    progressTintList = ColorStateList.valueOf(accentColor)
+                    progressBackgroundTintList = ColorStateList.valueOf(
+                        if (night) Color.parseColor("#666666") else Color.parseColor("#CCCCCC"),
+                    )
+                    setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                        override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
+                            brightnessValue.text = "${brightnessPercent(progress + 1)}%"
+                            if (fromUser) {
+                                val value = progress + 1
+                                Log.i(TAG, "brightness set to $value")
+                                onBrightnessChange(value)
+                            }
+                        }
+
+                        override fun onStartTrackingTouch(seekBar: SeekBar) = Unit
+                        override fun onStopTrackingTouch(seekBar: SeekBar) = Unit
+                    })
+                    brightnessSeek = this
+                }, FrameLayout.LayoutParams(dp(220), dp(56), Gravity.CENTER))
+            }
+            addView(sliderContainer, LinearLayout.LayoutParams(dp(64), dp(220)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                topMargin = dp(12)
+                bottomMargin = dp(8)
+            })
+        } else {
+            addView(TextView(context).apply {
+                text = "Grant 'Modify system settings' to use the slider"
+                setTextColor(textColor)
+                textSize = 13f
+                gravity = Gravity.CENTER
+            }, LinearLayout.LayoutParams(dp(190), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                topMargin = dp(12)
+                bottomMargin = dp(12)
+            })
+            addView(Button(context).apply {
+                text = "Grant permission"
+                setOnClickListener {
+                    runCatching {
+                        context.startActivity(
+                            Intent(context, SettingsActivity::class.java)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                .putExtra(SettingsActivity.EXTRA_OPEN_WRITE_SETTINGS, true),
+                        )
+                    }
+                }
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+
+        brightnessValue = TextView(context).apply {
+            text = "${brightnessPercent(currentBrightness())}%"
+            setTextColor(textColor)
+            textSize = 15f
+            gravity = Gravity.CENTER
+        }
+        addView(brightnessValue, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
         ))
     }
 
+    private fun currentBrightness(): Int =
+        Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 120).coerceIn(1, 255)
+
+    private fun brightnessPercent(value: Int): Int = value * 100 / 255
+
+    private fun createPanelRoot(): FrameLayout = FrameLayout(context).apply {
+        setOnClickListener { postDelayed({ hidePanel() }, 120L) }
+        isClickable = true
+        addView(panelCard, cardLayoutParams())
+        brightnessCard.visibility = View.GONE
+        addView(brightnessCard, cardLayoutParams())
+    }
+
+    private fun cardLayoutParams() = FrameLayout.LayoutParams(
+        FrameLayout.LayoutParams.WRAP_CONTENT,
+        FrameLayout.LayoutParams.WRAP_CONTENT,
+        Gravity.TOP or Gravity.START,
+    )
+
     private fun showPanel() {
-        if (!added || panelAdded) return
-        panelCard.measure(
+        if (!added) return
+        panelCard.visibility = View.VISIBLE
+        brightnessCard.visibility = View.GONE
+        showCard(panelCard, "panel")
+        panelCard.post {
+            tileViews.forEach { tile ->
+                val t = IntArray(2)
+                tile.getLocationOnScreen(t)
+                Log.i(TAG, "tile ${tile.tag} screen=${t[0]},${t[1]} ${tile.width}x${tile.height}")
+            }
+        }
+    }
+
+    private fun showBrightnessPopup() {
+        if (!added) return
+        panelCard.visibility = View.GONE
+        brightnessCard.visibility = View.VISIBLE
+        if (::brightnessSeek.isInitialized) {
+            brightnessSeek.progress = currentBrightness() - 1
+        }
+        brightnessValue.text = "${brightnessPercent(currentBrightness())}%"
+        showCard(brightnessCard, "brightness popup")
+        brightnessCard.post {
+            val loc = IntArray(2)
+            brightnessCard.getLocationOnScreen(loc)
+            Log.i(TAG, "brightness popup screen=${loc[0]},${loc[1]} ${brightnessCard.width}x${brightnessCard.height}")
+            if (::brightnessSeek.isInitialized) {
+                val s = IntArray(2)
+                brightnessSeek.getLocationOnScreen(s)
+                Log.i(TAG, "brightness slider screen=${s[0]},${s[1]} ${brightnessSeek.width}x${brightnessSeek.height}")
+                val rect = android.graphics.Rect()
+                brightnessSeek.getGlobalVisibleRect(rect)
+                Log.i(TAG, "brightness slider visible=$rect")
+            }
+        }
+    }
+
+    private fun showCard(card: View, name: String) {
+        card.measure(
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
         )
-        val cardW = panelCard.measuredWidth.coerceAtLeast(dp(100))
-        val cardH = panelCard.measuredHeight.coerceAtLeast(dp(100))
+        val cardW = card.measuredWidth.coerceAtLeast(dp(100))
+        val cardH = card.measuredHeight.coerceAtLeast(dp(100))
         val (screenW, screenH) = screenSize()
 
         var px = buttonParams.x + buttonSizePx + dp(8)
@@ -253,24 +400,23 @@ class AssistantOverlayController(
         px = px.coerceIn(dp(8), (screenW - cardW - dp(8)).coerceAtLeast(dp(8)))
         val py = buttonParams.y.coerceIn(dp(8), (screenH - cardH - dp(8)).coerceAtLeast(dp(8)))
 
-        (panelCard.layoutParams as FrameLayout.LayoutParams).apply {
+        (card.layoutParams as FrameLayout.LayoutParams).apply {
             leftMargin = px
             topMargin = py
         }
         panelParams.flags = panelParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
-        safeAdd(panelRoot, panelParams)
-        panelAdded = true
+        if (!panelAdded) {
+            safeAdd(panelRoot, panelParams)
+            panelAdded = true
+        } else {
+            runCatching { windowManager.updateViewLayout(panelRoot, panelParams) }
+        }
         panelShown = true
-        Log.i(TAG, "panel shown at $px,$py (${cardW}x${cardH})")
-        panelCard.post {
+        Log.i(TAG, "$name shown at $px,$py (${cardW}x${cardH})")
+        card.post {
             val loc = IntArray(2)
-            panelCard.getLocationOnScreen(loc)
-            Log.i(TAG, "panel screen=${loc[0]},${loc[1]} ${panelCard.width}x${panelCard.height}")
-            tileViews.forEach { tile ->
-                val t = IntArray(2)
-                tile.getLocationOnScreen(t)
-                Log.i(TAG, "tile ${tile.tag} screen=${t[0]},${t[1]} ${tile.width}x${tile.height}")
-            }
+            card.getLocationOnScreen(loc)
+            Log.i(TAG, "$name screen=${loc[0]},${loc[1]} ${card.width}x${card.height}")
         }
     }
 

@@ -65,6 +65,7 @@ class AssistantService : AccessibilityService() {
             prefs = prefs,
             onAction = ::handleAction,
             onPointerTap = ::clickAt,
+            onBrightnessChange = ::setBrightness,
         ).also { it.show() }
     }
 
@@ -78,7 +79,8 @@ class AssistantService : AccessibilityService() {
             "quick_settings" -> performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
             "volume_up" -> adjustVolume(AudioManager.ADJUST_RAISE)
             "volume_down" -> adjustVolume(AudioManager.ADJUST_LOWER)
-            "brightness" -> toggleBrightness()
+            // The overlay turns this into the brightness slider popup.
+            "brightness" -> Unit
             "rotation" -> toggleRotation()
             "screenshot" -> {
                 if (Build.VERSION.SDK_INT >= 34) {
@@ -113,9 +115,9 @@ class AssistantService : AccessibilityService() {
         audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, AudioManager.FLAG_SHOW_UI)
     }
 
-    private fun toggleBrightness() {
+    private fun setBrightness(value: Int) {
         if (!canWriteSystemSettings()) {
-            requestWriteSettings("brightness")
+            toast("Grant 'Modify system settings' first")
             return
         }
         // Auto brightness ignores a manual value, so switch to manual first.
@@ -125,13 +127,8 @@ class AssistantService : AccessibilityService() {
                 Settings.System.SCREEN_BRIGHTNESS_MODE,
                 Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL,
             )
+            Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, value.coerceIn(1, 255))
         }
-        val current = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 120)
-        val next = if (current < 120) 200 else 60
-        runCatching {
-            Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, next)
-        }
-        toast("Brightness set to $next")
     }
 
     private fun toggleRotation() {

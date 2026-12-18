@@ -68,5 +68,23 @@ sleep 0.4
     && echo "PASS: floating button, panel and tile click all verified" \
     || { echo "FAIL: tile click not registered"; exit 1; }
 
+# Brightness tile should replace the panel with the slider popup.
+sleep 0.3
+"${ADB[@]}" logcat -c
+"${ADB[@]}" shell input tap $((BX + BW / 2)) $((BY + BH / 2))
+sleep 0.35
+read -r LX LY LW LH <<<"$("${ADB[@]}" logcat -d -s AssistantMenu:I | python3 -c '
+import re, sys
+m = re.search(r"tile tile:brightness screen=(\d+),(\d+) (\d+)x(\d+)", sys.stdin.read())
+if not m:
+    raise SystemExit("brightness tile log not found")
+print(*m.groups())
+')"
+"${ADB[@]}" shell input tap $((LX + LW / 2)) $((LY + LH / 2))
+sleep 0.4
+"${ADB[@]}" logcat -d -s AssistantMenu:I | grep -q "brightness popup shown" \
+    && echo "PASS: brightness slider popup opened" \
+    || { echo "FAIL: brightness popup did not open"; exit 1; }
+
 "${ADB[@]}" exec-out screencap -p > /tmp/opencode/assistant-menu-final.png
 echo "Screenshot: /tmp/opencode/assistant-menu-final.png"
