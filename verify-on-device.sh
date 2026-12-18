@@ -142,6 +142,9 @@ sleep 0.4
 LOG=$("${ADB[@]}" logcat -d -s AssistantMenu:I)
 if echo "$LOG" | grep -q "ringer write 2 result=true"; then
     echo "PASS: General sound mode applied"
+    echo "$LOG" | grep -q "sound mode current=Current: General" \
+        && echo "PASS: sound mode label refreshes after selection" \
+        || { echo "FAIL: sound mode label stayed stale"; exit 1; }
 elif echo "$LOG" | grep -q "requesting DND access for sound mode"; then
     echo "PASS: sound mode permission flow opened (permission not granted after fresh install)"
 else

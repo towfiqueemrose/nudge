@@ -55,6 +55,7 @@ class AssistantOverlayController(
     private lateinit var brightnessValue: TextView
     private lateinit var volumeSeek: SeekBar
     private lateinit var volumeValue: TextView
+    private lateinit var ringerCurrent: TextView
     private val tileViews = mutableListOf<View>()
     private val buttonView: View = createButton()
     private val panelCard: LinearLayout = createCard()
@@ -434,6 +435,7 @@ class AssistantOverlayController(
             setTextColor(textColor)
             textSize = 13f
             gravity = Gravity.CENTER
+            ringerCurrent = this
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(6)
             bottomMargin = dp(10)
@@ -450,6 +452,8 @@ class AssistantOverlayController(
                 setOnClickListener {
                     Log.i(TAG, "ringer mode: $name")
                     onRingerMode(mode)
+                    ringerCurrent.text = "Current: ${ringerName()}"
+                    Log.i(TAG, "sound mode current=${ringerCurrent.text}")
                     panelRoot.postDelayed({ hidePanel() }, 120L)
                 }
             }, LinearLayout.LayoutParams(dp(150), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
@@ -551,6 +555,8 @@ class AssistantOverlayController(
         brightnessCard.visibility = View.GONE
         volumeCard.visibility = View.GONE
         ringerCard.visibility = View.VISIBLE
+        ringerCurrent.text = "Current: ${ringerName()}"
+        Log.i(TAG, "sound mode current=${ringerCurrent.text}")
         showCard(ringerCard, "sound mode popup")
         ringerCard.post {
             ringerCard.forEachDescendant { view ->
