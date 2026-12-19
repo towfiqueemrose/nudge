@@ -21,9 +21,20 @@ class AssistantService : AccessibilityService() {
 
     private var controller: AssistantOverlayController? = null
     private val prefs: Prefs by lazy { Prefs(this) }
+    private var magnifierEnabled = false
+    private val mainHandler by lazy { android.os.Handler(mainLooper) }
+    private val prefListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key in REFRESH_KEYS) {
+            Log.i(TAG, "prefs changed: $key")
+            mainHandler.post { refreshOverlay() }
+        }
+    }
 
     private val refreshReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) = refreshOverlay()
+        override fun onReceive(context: Context, intent: Intent) {
+            Log.i(TAG, "refresh broadcast received")
+            refreshOverlay()
+        }
     }
 
     override fun onCreate() {
@@ -34,6 +45,7 @@ class AssistantService : AccessibilityService() {
             IntentFilter(ACTION_REFRESH),
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
+        prefs.registerListener(prefListener)
     }
 
     override fun onServiceConnected() {
@@ -49,6 +61,7 @@ class AssistantService : AccessibilityService() {
 
     override fun onDestroy() {
         runCatching { unregisterReceiver(refreshReceiver) }
+        prefs.unregisterListener(prefListener)
         isConnected = false
         controller?.hide()
         controller = null
@@ -57,15 +70,21 @@ class AssistantService : AccessibilityService() {
 
     private fun refreshOverlay() {
         Log.i(TAG, "refreshOverlay enabled=${prefs.enabled}")
-        controller?.hide()
-        controller = null
-        if (!prefs.enabled) return
+        if (!prefs.enabled) {
+            controller?.hide()
+            controller = null
+            return
+        }
+        val existing = controller
+        if (existing != null) {
+            existing.refreshSettings()
+            return
+        }
         controller = AssistantOverlayController(
             context = this,
             windowManager = getSystemService(WindowManager::class.java),
             prefs = prefs,
             onAction = ::handleAction,
-            onPointerTap = ::clickAt,
             onBrightnessChange = ::setBrightness,
             onVolumeChange = ::setVolume,
             onRingerMode = ::setRingerMode,
@@ -106,9 +125,9 @@ class AssistantService : AccessibilityService() {
                     toast("Lock needs Android 9 or newer")
                 }
             }
-            "pointer" -> controller?.setPointerEnabled(!prefs.pointerEnabled)
-            "accessibility" -> startActivity(
-                Intent(this, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            "magnifier" -> toggleMagnifier()
+            "settings" -> startActivity(
+                Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )
         }
     }
@@ -126,6 +145,34 @@ class AssistantService : AccessibilityService() {
         )
     }
 
+    private fun toggleMagnifier() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+            toast("Magnifier needs Android 7.0 or newer")
+            return
+        }
+        val controller = magnificationController ?: run {
+            toast("Magnifier is not available")
+            return
+        }
+        val currentScale = runCatching { controller.scale }.getOrDefault(1.0f)
+        val enable = currentScale <= 1.05f && !magnifierEnabled
+        magnifierEnabled = enable
+        val scale = if (enable) 2.0f else 1.0f
+        val centerX = resources.displayMetrics.widthPixels / 2f
+        val centerY = resources.displayMetrics.heightPixels / 2f
+        val ok = runCatching {
+            if (scale > 1.0f) {
+                controller.setCenter(centerX, centerY, false)
+                controller.setScale(scale, true)
+            } else {
+                controller.setScale(1.0f, true)
+            }
+            true
+        }.getOrDefault(false)
+        Log.i(TAG, "magnifier scale=$scale ok=$ok current=$currentScale")
+        if (!ok) toast("Could not toggle magnifier")
+    }
+
     private fun setRingerMode(mode: Int) {
         val audio = getSystemService(AudioManager::class.java)
         val notifications = getSystemService(NotificationManager::class.java)
@@ -134,15 +181,15 @@ class AssistantService : AccessibilityService() {
             !notifications.isNotificationPolicyAccessGranted
         ) {
             Log.i(TAG, "requesting DND access for sound mode")
-            toast("Grant Do Not Disturb access to use Mute")
+            toast("Grant Do Not Disturb / Modes access for sound mode")
             startActivity(
-                Intent(this, SettingsActivity::class.java)
+                Intent(this, MainActivity::class.java)
                     .addFlags(
                         Intent.FLAG_ACTIVITY_NEW_TASK or
                             Intent.FLAG_ACTIVITY_CLEAR_TOP or
                             Intent.FLAG_ACTIVITY_SINGLE_TOP,
                     )
-                    .putExtra(SettingsActivity.EXTRA_OPEN_DND_SETTINGS, true),
+                    .putExtra(MainActivity.EXTRA_OPEN_DND_SETTINGS, true),
             )
             return
         }
@@ -191,13 +238,13 @@ class AssistantService : AccessibilityService() {
     private fun requestWriteSettings(feature: String) {
         toast("Grant 'Modify system settings' to use $feature")
         startActivity(
-            Intent(this, SettingsActivity::class.java)
+            Intent(this, MainActivity::class.java)
                 .addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or
                         Intent.FLAG_ACTIVITY_CLEAR_TOP or
                         Intent.FLAG_ACTIVITY_SINGLE_TOP,
                 )
-                .putExtra(SettingsActivity.EXTRA_OPEN_WRITE_SETTINGS, true),
+                .putExtra(MainActivity.EXTRA_OPEN_WRITE_SETTINGS, true),
         )
     }
 
@@ -221,6 +268,7 @@ class AssistantService : AccessibilityService() {
     companion object {
         private const val TAG = "AssistantMenu"
         const val ACTION_REFRESH = "com.example.assistantmenu.REFRESH"
+        private val REFRESH_KEYS = setOf("enabled", "selected_keys", "opacity", "button_size_dp")
 
         /** True while the system has this accessibility service bound. */
         @Volatile

@@ -4,7 +4,8 @@
     android:accessibilityFeedbackType="feedbackGeneric"
     android:accessibilityFlags="flagDefault|flagIncludeNotImportantViews"
     android:canPerformGestures="true"
+    android:canControlMagnification="true"
     android:canRetrieveWindowContent="false"
     android:description="@string/accessibility_description"
     android:notificationTimeout="100"
-    android:settingsActivity="com.example.assistantmenu/com.example.assistantmenu.SettingsActivity" />
+    android:settingsActivity="com.example.assistantmenu/com.example.assistantmenu.MainActivity" />

@@ -13,6 +13,8 @@ class MenuItemsTest {
         assertTrue(MenuAction.DEFAULT_KEYS.containsAll(listOf("back", "home", "recents", "volume", "ringer", "power")))
         assertEquals(14, MenuAction.DEFAULT_KEYS.size)
         assertFalse(MenuAction.DEFAULT_KEYS.contains("volume_up"))
+        assertFalse(MenuAction.DEFAULT_KEYS.contains("pointer"))
+        assertTrue(MenuAction.DEFAULT_KEYS.contains("magnifier"))
     }
 
     @Test

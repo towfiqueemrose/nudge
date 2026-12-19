@@ -26,15 +26,13 @@ import kotlin.math.abs
 private const val TAG = "AssistantMenu"
 
 /**
- * Draws the floating button, the tiled menu panel and (optionally) a virtual pointer
- * straight from the accessibility service, so they float above every app.
+ * Draws the floating button and the tiled menu panel from the accessibility service.
  */
 class AssistantOverlayController(
     private val context: Context,
     private val windowManager: WindowManager,
     private val prefs: Prefs,
     private val onAction: (MenuAction) -> Unit,
-    private val onPointerTap: (Float, Float) -> Unit,
     private val onBrightnessChange: (Int) -> Unit,
     private val onVolumeChange: (Int) -> Unit,
     private val onRingerMode: (Int) -> Unit,
@@ -63,7 +61,6 @@ class AssistantOverlayController(
     private val volumeCard: LinearLayout = createVolumeCard()
     private val ringerCard: LinearLayout = createRingerCard()
     private val panelRoot: FrameLayout = createPanelRoot()
-    private var pointerView: View? = null
 
     private val buttonParams = overlayParams(
         buttonSizePx,
@@ -99,7 +96,6 @@ class AssistantOverlayController(
             buttonView.getLocationOnScreen(loc)
             Log.i(TAG, "button screen=${loc[0]},${loc[1]} ${buttonView.width}x${buttonView.height}")
         }
-        if (prefs.pointerEnabled) showPointer()
     }
 
     fun hide() {
@@ -107,18 +103,44 @@ class AssistantOverlayController(
         added = false
         hidePanel()
         safeRemove(buttonView)
-        hidePointer()
     }
 
     fun refreshSettings() {
         if (!added) return
-        hide()
-        show()
+        val (screenW, screenH) = screenSize()
+        val newSize = buttonSizePx
+        buttonParams.width = newSize
+        buttonParams.height = newSize
+        buttonParams.x = buttonParams.x.coerceIn(0, (screenW - newSize).coerceAtLeast(0))
+        buttonParams.y = buttonParams.y.coerceIn(0, (screenH - newSize).coerceAtLeast(0))
+        buttonView.alpha = prefs.opacity / 100f
+        runCatching { windowManager.updateViewLayout(buttonView, buttonParams) }
+        rebuildPanel()
+        Log.i(TAG, "overlay refreshed size=${newSize}px alpha=${buttonView.alpha}")
     }
 
-    fun setPointerEnabled(enabled: Boolean) {
-        prefs.pointerEnabled = enabled
-        if (enabled) showPointer() else hidePointer()
+    private fun rebuildPanel() {
+        panelCard.removeAllViews()
+        tileViews.clear()
+        val items = MenuAction.ordered(prefs.selectedKeys)
+        Log.i(TAG, "panel tiles=${items.size}: ${items.joinToString { it.shortLabel }}")
+        var row: LinearLayout? = null
+        items.forEachIndexed { index, action ->
+            if (index % 3 == 0) {
+                row = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER
+                }
+                panelCard.addView(
+                    row,
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ),
+                )
+            }
+            row!!.addView(createTile(action), LinearLayout.LayoutParams(dp(74), dp(78)))
+        }
     }
 
     private fun createButton(): View = FrameLayout(context).apply {
@@ -320,9 +342,9 @@ class AssistantOverlayController(
                 setOnClickListener {
                     runCatching {
                         context.startActivity(
-                            Intent(context, SettingsActivity::class.java)
+                            Intent(context, MainActivity::class.java)
                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                .putExtra(SettingsActivity.EXTRA_OPEN_WRITE_SETTINGS, true),
+                                .putExtra(MainActivity.EXTRA_OPEN_WRITE_SETTINGS, true),
                         )
                     }
                 }
@@ -615,76 +637,6 @@ class AssistantOverlayController(
         panelShown = false
         panelAdded = false
         safeRemove(panelRoot)
-    }
-
-    private fun showPointer() {
-        if (pointerView != null || !added) return
-        val size = dp(28)
-        val params = overlayParams(
-            size,
-            size,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-        ).apply {
-            x = screenSize().first / 2
-            y = screenSize().second / 2
-        }
-        val view = FrameLayout(context).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(accentColor)
-            }
-            addView(
-                ImageView(context).apply {
-                    setImageResource(R.drawable.ic_pointer)
-                    imageTintList = ColorStateList.valueOf(Color.WHITE)
-                    layoutParams = FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER)
-                },
-            )
-            setOnTouchListener(object : View.OnTouchListener {
-                private var startX = 0f
-                private var startY = 0f
-                private var originX = 0
-                private var originY = 0
-                private var moved = false
-
-                override fun onTouch(v: View, event: MotionEvent): Boolean {
-                    when (event.actionMasked) {
-                        MotionEvent.ACTION_DOWN -> {
-                            startX = event.rawX
-                            startY = event.rawY
-                            originX = params.x
-                            originY = params.y
-                            moved = false
-                            return true
-                        }
-
-                        MotionEvent.ACTION_MOVE -> {
-                            val dx = (event.rawX - startX).toInt()
-                            val dy = (event.rawY - startY).toInt()
-                            if (abs(dx) + abs(dy) > 6) moved = true
-                            val (screenW, screenH) = screenSize()
-                            params.x = (originX + dx).coerceIn(0, screenW - size)
-                            params.y = (originY + dy).coerceIn(0, screenH - size)
-                            runCatching { windowManager.updateViewLayout(v, params) }
-                            return true
-                        }
-
-                        MotionEvent.ACTION_UP -> {
-                            if (!moved) onPointerTap(params.x + size / 2f, params.y + size / 2f)
-                            return true
-                        }
-                    }
-                    return false
-                }
-            })
-        }
-        pointerView = view
-        safeAdd(view, params)
-    }
-
-    private fun hidePointer() {
-        pointerView?.let { safeRemove(it) }
-        pointerView = null
     }
 
     private fun overlayParams(w: Int, h: Int, flags: Int): WindowManager.LayoutParams =

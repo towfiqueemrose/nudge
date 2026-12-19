@@ -18,10 +18,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
-class SettingsActivityTest {
+class MainActivityTest {
 
     @get:Rule
-    val activityRule = ActivityScenarioRule(SettingsActivity::class.java)
+    val activityRule = ActivityScenarioRule(MainActivity::class.java)
 
     private val prefs = Prefs(ApplicationProvider.getApplicationContext())
 
@@ -32,8 +32,8 @@ class SettingsActivityTest {
     }
 
     @Test
-    fun settingsControlsAreVisible() {
-        onView(withId(R.id.btnAccessibility)).check(matches(isDisplayed()))
+    fun homeScreenControlsAreVisible() {
+        onView(withId(R.id.switchEnabled)).check(matches(isDisplayed()))
         onView(withId(R.id.seekOpacity)).perform(scrollTo()).check(matches(isDisplayed()))
         onView(withId(R.id.seekSize)).perform(scrollTo()).check(matches(isDisplayed()))
         onView(withText("Quick settings")).perform(scrollTo()).check(matches(isDisplayed()))
@@ -42,7 +42,7 @@ class SettingsActivityTest {
     @Test
     fun uncheckingTileUpdatesSavedSelection() {
         prefs.setSelected("back", true)
-        onView(withText("Back")).perform(click())
+        onView(withText("Back")).perform(scrollTo()).perform(click())
         assertFalse(prefs.isSelected("back"))
         assertTrue(prefs.isSelected("home"))
     }

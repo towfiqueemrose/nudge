@@ -24,18 +24,19 @@ enum class MenuAction(
     SCREENSHOT("screenshot", "Screenshot", "Shot", R.drawable.ic_screenshot),
     POWER("power", "Power menu", "Power", R.drawable.ic_power),
     LOCK("lock", "Lock screen", "Lock", R.drawable.ic_lock),
-    POINTER("pointer", "Mouse pointer", "Pointer", R.drawable.ic_pointer),
-    ACCESSIBILITY("accessibility", "Assistant menu settings", "Settings", R.drawable.ic_accessibility),
-    ;
+    MAGNIFIER("magnifier", "Magnifier", "Magnify", R.drawable.ic_magnifier),
+    SETTINGS("settings", "Assistant menu settings", "Settings", R.drawable.ic_settings);
 
     companion object {
-        val DEFAULT_KEYS: Set<String> = entries.map { it.key }.toSet()
+        val DEFAULT_KEYS: Set<String> = setOf(
+            BACK, HOME, RECENTS, NOTIFICATIONS, QUICK_SETTINGS, VOLUME, RINGER,
+            BRIGHTNESS, ROTATION, SCREENSHOT, POWER, LOCK, MAGNIFIER, SETTINGS,
+        ).map { it.key }.toSet()
 
         fun fromKey(key: String): MenuAction? = entries.firstOrNull { it.key == key }
 
-        /** Order used by both the menu panel and the settings screen. */
-        fun ordered(keys: Set<String>): List<MenuAction> = entries.filter { it.key in keys }
+        fun ordered(selected: Set<String>): List<MenuAction> = entries.filter { it.key in selected }
 
-        fun labels(keys: Set<String>): List<String> = ordered(keys).map { it.label }
+        fun labels(selected: Set<String>): List<String> = ordered(selected).map { it.label }
     }
 }

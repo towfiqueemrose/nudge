@@ -40,9 +40,6 @@ class Prefs(context: Context) {
         get() = sp.getInt(KEY_Y, -1)
         set(value) = sp.edit().putInt(KEY_Y, value).apply()
 
-    var pointerEnabled: Boolean
-        get() = sp.getBoolean(KEY_POINTER, false)
-        set(value) = sp.edit().putBoolean(KEY_POINTER, value).apply()
 
     fun isSelected(key: String): Boolean = key in selectedKeys
 
@@ -56,6 +53,14 @@ class Prefs(context: Context) {
         sp.edit().remove(KEY_X).remove(KEY_Y).apply()
     }
 
+    fun registerListener(listener: android.content.SharedPreferences.OnSharedPreferenceChangeListener) {
+        sp.registerOnSharedPreferenceChangeListener(listener)
+    }
+
+    fun unregisterListener(listener: android.content.SharedPreferences.OnSharedPreferenceChangeListener) {
+        sp.unregisterOnSharedPreferenceChangeListener(listener)
+    }
+
     companion object {
         private const val PREFS_NAME = "assistant_menu_prefs"
         private const val KEY_ENABLED = "enabled"
@@ -64,7 +69,6 @@ class Prefs(context: Context) {
         private const val KEY_SIZE = "button_size_dp"
         private const val KEY_X = "button_x"
         private const val KEY_Y = "button_y"
-        private const val KEY_POINTER = "pointer_enabled"
         private const val KEY_SEPARATOR = ","
 
         const val MIN_OPACITY = 30
