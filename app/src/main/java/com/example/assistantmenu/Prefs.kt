@@ -24,6 +24,24 @@ class Prefs(context: Context) {
         }
         set(value) = sp.edit().putString(KEY_SELECTED, value.joinToString(KEY_SEPARATOR)).apply()
 
+    var tileOrder: List<String>
+        get() {
+            val saved = sp.getString(KEY_ORDER, null)
+                ?.split(KEY_SEPARATOR)
+                ?.map { if (it == "volume_up" || it == "volume_down") "volume" else it }
+                ?.filter { it.isNotBlank() && MenuAction.fromKey(it) != null }
+                ?.distinct()
+                ?: emptyList()
+            val all = MenuAction.entries.map { it.key }
+            val merged = (saved + all).distinct()
+            return merged
+        }
+        set(value) {
+            val all = MenuAction.entries.map { it.key }
+            val normalized = (value.filter { MenuAction.fromKey(it) != null } + all).distinct()
+            sp.edit().putString(KEY_ORDER, normalized.joinToString(KEY_SEPARATOR)).apply()
+        }
+
     var opacity: Int
         get() = sp.getInt(KEY_OPACITY, 85).coerceIn(MIN_OPACITY, MAX_OPACITY)
         set(value) = sp.edit().putInt(KEY_OPACITY, value.coerceIn(MIN_OPACITY, MAX_OPACITY)).apply()
@@ -49,8 +67,37 @@ class Prefs(context: Context) {
         selectedKeys = current
     }
 
+    fun moveTile(key: String, delta: Int): List<String> {
+        val order = tileOrder.toMutableList()
+        val from = order.indexOf(key)
+        if (from == -1) return order
+        val to = (from + delta).coerceIn(0, order.lastIndex)
+        if (from == to) return order
+        order.removeAt(from)
+        order.add(to, key)
+        tileOrder = order
+        return order
+    }
+
+    fun orderedSelectedActions(): List<MenuAction> {
+        val selected = selectedKeys
+        return tileOrder.mapNotNull { key -> MenuAction.fromKey(key)?.takeIf { key in selected } }
+    }
+
     fun resetPosition() {
         sp.edit().remove(KEY_X).remove(KEY_Y).apply()
+    }
+
+    fun resetTileOrder() {
+        sp.edit().remove(KEY_ORDER).apply()
+    }
+
+    fun resetButtonSettings() {
+        sp.edit()
+            .remove(KEY_X).remove(KEY_Y)
+            .remove(KEY_SIZE).remove(KEY_OPACITY)
+            .remove(KEY_ORDER)
+            .apply()
     }
 
     fun registerListener(listener: android.content.SharedPreferences.OnSharedPreferenceChangeListener) {
@@ -69,6 +116,7 @@ class Prefs(context: Context) {
         private const val KEY_SIZE = "button_size_dp"
         private const val KEY_X = "button_x"
         private const val KEY_Y = "button_y"
+        private const val KEY_ORDER = "tile_order"
         private const val KEY_SEPARATOR = ","
 
         const val MIN_OPACITY = 30

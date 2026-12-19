@@ -268,7 +268,7 @@ class AssistantService : AccessibilityService() {
     companion object {
         private const val TAG = "AssistantMenu"
         const val ACTION_REFRESH = "com.example.assistantmenu.REFRESH"
-        private val REFRESH_KEYS = setOf("enabled", "selected_keys", "opacity", "button_size_dp")
+        private val REFRESH_KEYS = setOf("enabled", "selected_keys", "tile_order", "opacity", "button_size_dp")
 
         /** True while the system has this accessibility service bound. */
         @Volatile

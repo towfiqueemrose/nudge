@@ -122,7 +122,7 @@ class AssistantOverlayController(
     private fun rebuildPanel() {
         panelCard.removeAllViews()
         tileViews.clear()
-        val items = MenuAction.ordered(prefs.selectedKeys)
+        val items = prefs.orderedSelectedActions()
         Log.i(TAG, "panel tiles=${items.size}: ${items.joinToString { it.shortLabel }}")
         var row: LinearLayout? = null
         items.forEachIndexed { index, action ->
@@ -214,7 +214,7 @@ class AssistantOverlayController(
         elevation = dp(8).toFloat()
         setPadding(dp(8), dp(8), dp(8), dp(8))
 
-        val items = MenuAction.ordered(prefs.selectedKeys)
+        val items = prefs.orderedSelectedActions()
         Log.i(TAG, "panel tiles=${items.size}: ${items.joinToString { it.shortLabel }}")
         var row: LinearLayout? = null
         items.forEachIndexed { index, action ->

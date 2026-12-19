@@ -44,7 +44,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="Menu tiles"
+            android:text="Menu tiles (tap ▲ / ▼ to reorder)"
             android:textSize="17sp"
             android:textStyle="bold" />
 
@@ -95,6 +95,6 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="Reset button position" />
+            android:text="Reset button settings" />
     </LinearLayout>
 </ScrollView>

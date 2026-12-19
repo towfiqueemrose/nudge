@@ -47,21 +47,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        findViewById<LinearLayout>(R.id.itemsContainer).apply {
-            removeAllViews()
-            MenuAction.entries.forEach { action ->
-                addView(
-                    CheckBox(this@MainActivity).apply {
-                        text = action.label
-                        isChecked = prefs.isSelected(action.key)
-                        setOnCheckedChangeListener { _, checked ->
-                            prefs.setSelected(action.key, checked)
-                            sendRefresh()
-                        }
-                    },
-                )
-            }
-        }
+        renderItems()
 
         val opacityValue = findViewById<TextView>(R.id.opacityValue)
         val sizeValue = findViewById<TextView>(R.id.sizeValue)
@@ -88,9 +74,46 @@ class MainActivity : AppCompatActivity() {
         sizeValue.text = "${prefs.buttonSizeDp} dp"
 
         findViewById<Button>(R.id.btnReset).setOnClickListener {
-            prefs.resetPosition()
+            prefs.resetButtonSettings()
+            renderItems()
+            findViewById<SeekBar>(R.id.seekOpacity).progress = prefs.opacity - Prefs.MIN_OPACITY
+            findViewById<SeekBar>(R.id.seekSize).progress = prefs.buttonSizeDp - Prefs.MIN_SIZE_DP
+            findViewById<TextView>(R.id.opacityValue).text = "${prefs.opacity}%"
+            findViewById<TextView>(R.id.sizeValue).text = "${prefs.buttonSizeDp} dp"
             sendRefresh()
-            toast("Button position reset")
+            toast("Button settings reset")
+        }
+    }
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
+
+    private fun renderItems() {
+        findViewById<LinearLayout>(R.id.itemsContainer).removeAllViews()
+        prefs.tileOrder.mapNotNull { MenuAction.fromKey(it) }.forEach { action ->
+            findViewById<LinearLayout>(R.id.itemsContainer).addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                addView(CheckBox(this@MainActivity).apply {
+                    text = action.label
+                    isChecked = prefs.isSelected(action.key)
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    setOnCheckedChangeListener { _, checked ->
+                        prefs.setSelected(action.key, checked)
+                        sendRefresh()
+                    }
+                })
+                addView(Button(this@MainActivity).apply {
+                    text = "▲"
+                    layoutParams = LinearLayout.LayoutParams(dp(52), LinearLayout.LayoutParams.WRAP_CONTENT)
+                    setOnClickListener { prefs.moveTile(action.key, -1); renderItems(); sendRefresh() }
+                })
+                addView(Button(this@MainActivity).apply {
+                    text = "▼"
+                    layoutParams = LinearLayout.LayoutParams(dp(52), LinearLayout.LayoutParams.WRAP_CONTENT)
+                    setOnClickListener { prefs.moveTile(action.key, 1); renderItems(); sendRefresh() }
+                })
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
     }
 

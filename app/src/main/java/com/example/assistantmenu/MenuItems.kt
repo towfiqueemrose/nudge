@@ -37,6 +37,14 @@ enum class MenuAction(
 
         fun ordered(selected: Set<String>): List<MenuAction> = entries.filter { it.key in selected }
 
+        fun orderedBy(order: List<String>, selected: Set<String>): List<MenuAction> {
+            val byKey = entries.associateBy { it.key }
+            val seen = linkedSetOf<String>()
+            order.forEach { if (it in selected && byKey.containsKey(it)) seen += it }
+            entries.forEach { if (it.key in selected) seen += it.key }
+            return seen.mapNotNull { byKey[it] }
+        }
+
         fun labels(selected: Set<String>): List<String> = ordered(selected).map { it.label }
     }
 }

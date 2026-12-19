@@ -25,6 +25,15 @@ class MenuItemsTest {
     }
 
     @Test
+    fun `ordered by custom order`() {
+        val selected = setOf("home", "back", "volume")
+        assertEquals(
+            listOf(MenuAction.HOME, MenuAction.BACK, MenuAction.VOLUME),
+            MenuAction.orderedBy(listOf("home", "back"), selected),
+        )
+    }
+
+    @Test
     fun `fromKey returns null for unknown keys`() {
         assertNull(MenuAction.fromKey("nope"))
         assertEquals(MenuAction.SCREENSHOT, MenuAction.fromKey("screenshot"))
