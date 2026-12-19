@@ -247,10 +247,9 @@ class AssistantOverlayController(
                 "brightness" -> showBrightnessPopup()
                 "volume" -> showVolumePopup()
                 "ringer" -> showRingerPopup()
-                else -> {
-                    // Hiding on the same input event can let the touch fall through to the app behind.
-                    panelRoot.postDelayed({ hidePanel() }, 120L)
-                }
+                // Other tiles (Back/Home/etc.) keep the panel open so actions can be repeated.
+                // The panel only closes when the user taps outside it.
+                else -> Unit
             }
         }
         addView(
@@ -476,7 +475,6 @@ class AssistantOverlayController(
                     onRingerMode(mode)
                     ringerCurrent.text = "Current: ${ringerName()}"
                     Log.i(TAG, "sound mode current=${ringerCurrent.text}")
-                    panelRoot.postDelayed({ hidePanel() }, 120L)
                 }
             }, LinearLayout.LayoutParams(dp(150), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
