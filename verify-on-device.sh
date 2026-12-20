@@ -61,15 +61,26 @@ print(x + w // 2, y + h // 2)
 ')"
 echo "Back tile center: ($TX,$TY)"
 
+"${ADB[@]}" logcat -c
 "${ADB[@]}" shell input tap "$TX" "$TY"
 sleep 0.4
-
-"${ADB[@]}" logcat -d -s AssistantMenu:I | grep -q "tile clicked: back" \
+LOG=$("${ADB[@]}" logcat -d -s AssistantMenu:I)
+echo "$LOG" | grep -q "tile clicked: back" \
     && echo "PASS: floating button, panel and tile click all verified" \
     || { echo "FAIL: tile click not registered"; exit 1; }
+echo "$LOG" | grep -q "panel hidden" \
+    && { echo "FAIL: panel closed after Back tile"; exit 1; } \
+    || echo "PASS: panel stays open after Back tile"
+
+# Tapping outside the popup is what should dismiss it.
+"${ADB[@]}" logcat -c
+"${ADB[@]}" shell input tap 100 400
+sleep 0.4
+"${ADB[@]}" logcat -d -s AssistantMenu:I | grep -q "panel hidden" \
+    && echo "PASS: panel closes on outside tap" \
+    || { echo "FAIL: panel did not close on outside tap"; exit 1; }
 
 # Brightness tile should replace the panel with the slider popup.
-sleep 0.3
 "${ADB[@]}" logcat -c
 "${ADB[@]}" shell input tap $((BX + BW / 2)) $((BY + BH / 2))
 sleep 0.35

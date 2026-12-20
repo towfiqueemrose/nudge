@@ -635,6 +635,7 @@ class AssistantOverlayController(
         panelShown = false
         panelAdded = false
         safeRemove(panelRoot)
+        Log.i(TAG, "panel hidden")
     }
 
     private fun overlayParams(w: Int, h: Int, flags: Int): WindowManager.LayoutParams =
