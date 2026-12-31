@@ -48,6 +48,7 @@ class AssistantOverlayController(
     private val onRingerMode: (Int) -> Unit,
 ) {
     private val audio: AudioManager = context.getSystemService(AudioManager::class.java)
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private fun isDarkTheme(): Boolean = prefs.menuTheme != Prefs.THEME_LIGHT
     private val textColor get() = if (isDarkTheme()) Color.WHITE else Color.parseColor("#1A1A1A")
     private val accentColor get() = when (prefs.iconColor) {
@@ -588,14 +589,31 @@ class AssistantOverlayController(
         tileViews.add(this)
         setOnClickListener {
             Log.i(TAG, "tile clicked: ${action.key}")
-            onAction(action)
             when (action.key) {
-                "brightness" -> showBrightnessPopup()
-                "volume" -> showVolumePopup()
-                // Sound mode cycles on tap (no popup).
-                // Other tiles (Back/Home/etc.) keep the panel open so actions can be repeated.
-                // The panel only closes when the user taps outside it.
-                else -> Unit
+                "brightness" -> {
+                    onAction(action)
+                    showBrightnessPopup()
+                }
+                "volume" -> {
+                    onAction(action)
+                    showVolumePopup()
+                }
+                "screenshot" -> {
+                    // Hide overlay UI before capture so it doesn't appear in the screenshot.
+                    val handle = currentHandle()
+                    hidePanel(restoreHandle = false)
+                    safeRemove(handle)
+                    mainHandler.postDelayed({
+                        onAction(action)
+                        mainHandler.postDelayed({
+                            if (added && handle.parent == null) {
+                                safeAdd(handle, buttonParams)
+                                setHandleVisible(true)
+                            }
+                        }, 1500L)
+                    }, 500L)
+                }
+                else -> onAction(action)
             }
             post { refreshTileStates() }
         }
@@ -839,14 +857,14 @@ class AssistantOverlayController(
     private fun currentVolume(): Int =
         audio.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC))
 
-    private fun ringerName(): String = when (prefs.soundMode) {
+    private fun ringerName(): String = when (currentSoundMode(context)) {
         AudioManager.RINGER_MODE_SILENT -> "Mute"
         AudioManager.RINGER_MODE_VIBRATE -> "Vibrate"
         else -> "General"
     }
 
     private fun iconFor(action: MenuAction): Int = when (action.key) {
-        "ringer" -> when (prefs.soundMode) {
+        "ringer" -> when (currentSoundMode(context)) {
             AudioManager.RINGER_MODE_SILENT -> R.drawable.ic_sound_mute
             AudioManager.RINGER_MODE_VIBRATE -> R.drawable.ic_sound_vibrate
             else -> R.drawable.ic_ringer
@@ -1113,12 +1131,12 @@ class AssistantOverlayController(
         }
     }
 
-    private fun hidePanel() {
+    private fun hidePanel(restoreHandle: Boolean = true) {
         if (!panelAdded) return
         panelShown = false
         panelAdded = false
         safeRemove(panelRoot)
-        setHandleVisible(true)
+        if (restoreHandle) setHandleVisible(true)
         Log.i(TAG, "panel hidden")
     }
 

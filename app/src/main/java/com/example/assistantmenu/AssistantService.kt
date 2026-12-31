@@ -70,6 +70,15 @@ class AssistantService : AccessibilityService() {
 
     private val ringerReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == ACTION_VOLUME_CHANGED) {
+                val stream = intent.getIntExtra(EXTRA_VOLUME_STREAM_TYPE, -1)
+                if (stream != AudioManager.STREAM_RING && stream != AudioManager.STREAM_NOTIFICATION) return
+            }
+            val mode = currentSoundMode(this@AssistantService)
+            if (prefs.soundMode != mode) {
+                prefs.soundMode = mode
+                Log.i(TAG, "external sound mode changed -> $mode action=${intent.action}")
+            }
             controller?.refreshTileStates()
         }
     }
@@ -92,7 +101,11 @@ class AssistantService : AccessibilityService() {
         ContextCompat.registerReceiver(
             this,
             ringerReceiver,
-            IntentFilter(AudioManager.RINGER_MODE_CHANGED_ACTION),
+            IntentFilter().apply {
+                addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
+                addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
+                addAction(ACTION_VOLUME_CHANGED)
+            },
             ContextCompat.RECEIVER_EXPORTED,
         )
         runCatching {
@@ -241,18 +254,13 @@ class AssistantService : AccessibilityService() {
     }
 
     private fun cycleRingerMode() {
-        val current = when (prefs.soundMode) {
-            AudioManager.RINGER_MODE_NORMAL,
-            AudioManager.RINGER_MODE_VIBRATE,
-            AudioManager.RINGER_MODE_SILENT -> prefs.soundMode
-            else -> AudioManager.RINGER_MODE_NORMAL
-        }
+        val current = currentSoundMode(this)
         val next = when (current) {
             AudioManager.RINGER_MODE_NORMAL -> AudioManager.RINGER_MODE_VIBRATE
             AudioManager.RINGER_MODE_VIBRATE -> AudioManager.RINGER_MODE_SILENT
             else -> AudioManager.RINGER_MODE_NORMAL
         }
-        Log.i(TAG, "sound cycle pref=$current -> $next")
+        Log.i(TAG, "sound cycle current=$current -> $next")
         setRingerMode(next)
     }
 
@@ -395,6 +403,8 @@ class AssistantService : AccessibilityService() {
     companion object {
         private const val TAG = "AssistantMenu"
         const val ACTION_REFRESH = "com.example.assistantmenu.REFRESH"
+        private const val ACTION_VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION"
+        private const val EXTRA_VOLUME_STREAM_TYPE = "android.media.EXTRA_VOLUME_STREAM_TYPE"
         private val REFRESH_KEYS = setOf("enabled", "selected_keys", "tile_order", "opacity", "button_size_dp", "popup_size", "menu_theme", "icon_color", "button_style", "edge_side", "edge_y")
 
         /** True while the system has this accessibility service bound. */

@@ -34,12 +34,38 @@ class MainActivity : AppCompatActivity() {
         get() = prefs.guidedSetupActive
         set(value) { prefs.guidedSetupActive = value }
 
+    // RadioGroup/Switch restore their checked state after onCreate and fire
+    // change listeners for it. Ignore those synthetic events so restoring or
+    // recreating this activity cannot write prefs and trigger another recreate.
+    private var suppressUiCallbacks = false
+
+    override fun onRestoreInstanceState(savedInstanceState: Bundle) {
+        suppressUiCallbacks = true
+        try {
+            super.onRestoreInstanceState(savedInstanceState)
+        } finally {
+            suppressUiCallbacks = false
+        }
+    }
+
+    private fun withSuppressedUiCallbacks(block: () -> Unit) {
+        val previous = suppressUiCallbacks
+        suppressUiCallbacks = true
+        try {
+            block()
+        } finally {
+            suppressUiCallbacks = previous
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         prefs = Prefs(this)
-        androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(
+        val desiredNightMode =
             if (prefs.menuTheme == Prefs.THEME_LIGHT) androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_NO
             else androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_YES
-        )
+        if (androidx.appcompat.app.AppCompatDelegate.getDefaultNightMode() != desiredNightMode) {
+            androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(desiredNightMode)
+        }
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         title = "NUDGE"
@@ -50,6 +76,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<Switch>(R.id.switchEnabled).apply {
             isChecked = prefs.enabled
             setOnCheckedChangeListener { _, checked ->
+                if (suppressUiCallbacks) return@setOnCheckedChangeListener
                 prefs.enabled = checked
                 sendRefresh()
             }
@@ -96,8 +123,11 @@ class MainActivity : AppCompatActivity() {
 
 
         val groupMenuTheme = findViewById<RadioGroup>(R.id.groupMenuTheme)
-        groupMenuTheme.check(if (prefs.menuTheme == Prefs.THEME_LIGHT) R.id.radioThemeLight else R.id.radioThemeDark)
+        withSuppressedUiCallbacks {
+            groupMenuTheme.check(if (prefs.menuTheme == Prefs.THEME_LIGHT) R.id.radioThemeLight else R.id.radioThemeDark)
+        }
         groupMenuTheme.setOnCheckedChangeListener { _, checkedId ->
+            if (suppressUiCallbacks) return@setOnCheckedChangeListener
             prefs.menuTheme = if (checkedId == R.id.radioThemeLight) Prefs.THEME_LIGHT else Prefs.THEME_DARK
             androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(
                 if (prefs.menuTheme == Prefs.THEME_LIGHT) androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_NO
@@ -112,33 +142,39 @@ class MainActivity : AppCompatActivity() {
         val groupSide = findViewById<RadioGroup>(R.id.groupEdgeSide)
         fun syncStyleUi() {
             val edge = prefs.buttonStyle == Prefs.STYLE_EDGE
-            groupStyle.check(if (edge) R.id.radioEdge else R.id.radioFloating)
-            edgeSideRow.visibility = if (edge) View.VISIBLE else View.GONE
-            groupSide.check(if (prefs.edgeSide == Prefs.EDGE_LEFT) R.id.radioEdgeLeft else R.id.radioEdgeRight)
+            withSuppressedUiCallbacks {
+                groupStyle.check(if (edge) R.id.radioEdge else R.id.radioFloating)
+                edgeSideRow.visibility = if (edge) View.VISIBLE else View.GONE
+                groupSide.check(if (prefs.edgeSide == Prefs.EDGE_LEFT) R.id.radioEdgeLeft else R.id.radioEdgeRight)
+            }
         }
         syncStyleUi()
         groupStyle.setOnCheckedChangeListener { _, checkedId ->
+            if (suppressUiCallbacks) return@setOnCheckedChangeListener
             prefs.buttonStyle = if (checkedId == R.id.radioEdge) Prefs.STYLE_EDGE else Prefs.STYLE_FLOATING
             edgeSideRow.visibility = if (prefs.buttonStyle == Prefs.STYLE_EDGE) View.VISIBLE else View.GONE
             sendRefresh()
         }
         groupSide.setOnCheckedChangeListener { _, checkedId ->
+            if (suppressUiCallbacks) return@setOnCheckedChangeListener
             prefs.edgeSide = if (checkedId == R.id.radioEdgeLeft) Prefs.EDGE_LEFT else Prefs.EDGE_RIGHT
             sendRefresh()
         }
 
         findViewById<Button>(R.id.btnReset).setOnClickListener {
-            prefs.resetButtonSettings()
-            findViewById<SeekBar>(R.id.seekOpacity).progress = prefs.opacity - Prefs.MIN_OPACITY
-            findViewById<SeekBar>(R.id.seekSize).progress = prefs.buttonSizeDp - Prefs.MIN_SIZE_DP
-            findViewById<SeekBar>(R.id.seekPopupSize).progress = prefs.popupSizePercent - Prefs.MIN_POPUP_SIZE
-            findViewById<TextView>(R.id.opacityValue).text = "${prefs.opacity}%"
-            findViewById<TextView>(R.id.sizeValue).text = "${prefs.buttonSizeDp} dp"
-            findViewById<TextView>(R.id.popupSizeValue).text = "${prefs.popupSizePercent}%"
-            findViewById<RadioGroup>(R.id.groupMenuTheme).check(if (prefs.menuTheme == Prefs.THEME_LIGHT) R.id.radioThemeLight else R.id.radioThemeDark)
-            renderIconColorChoices()
-            renderItems()
-            syncStyleUi()
+            withSuppressedUiCallbacks {
+                prefs.resetButtonSettings()
+                findViewById<SeekBar>(R.id.seekOpacity).progress = prefs.opacity - Prefs.MIN_OPACITY
+                findViewById<SeekBar>(R.id.seekSize).progress = prefs.buttonSizeDp - Prefs.MIN_SIZE_DP
+                findViewById<SeekBar>(R.id.seekPopupSize).progress = prefs.popupSizePercent - Prefs.MIN_POPUP_SIZE
+                findViewById<TextView>(R.id.opacityValue).text = "${prefs.opacity}%"
+                findViewById<TextView>(R.id.sizeValue).text = "${prefs.buttonSizeDp} dp"
+                findViewById<TextView>(R.id.popupSizeValue).text = "${prefs.popupSizePercent}%"
+                findViewById<RadioGroup>(R.id.groupMenuTheme).check(if (prefs.menuTheme == Prefs.THEME_LIGHT) R.id.radioThemeLight else R.id.radioThemeDark)
+                renderIconColorChoices()
+                renderItems()
+                syncStyleUi()
+            }
             sendRefresh()
             toast("Button settings reset")
         }
