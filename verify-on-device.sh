@@ -204,9 +204,9 @@ if echo "$LOG" | grep -q "sound mode popup shown"; then
     echo "FAIL: sound mode popup should not open"
     exit 1
 fi
-echo "$LOG" | grep -q "ringer write req=1 ok=true" || { echo "FAIL: did not reach Vibrate"; exit 1; }
-echo "$LOG" | grep -q "ringer write req=0 ok=true" || { echo "FAIL: did not reach Silent"; exit 1; }
-echo "$LOG" | grep -q "ringer write req=2 ok=true" || { echo "FAIL: did not return to General"; exit 1; }
+echo "$LOG" | grep -q "sound mode set req=1.*actual=1" || { echo "FAIL: did not reach Vibrate"; exit 1; }
+echo "$LOG" | grep -q "sound mode set req=0.*actual=0" || { echo "FAIL: did not reach Silent"; exit 1; }
+echo "$LOG" | grep -q "sound mode set req=2.*actual=2" || { echo "FAIL: did not return to General"; exit 1; }
 echo "$LOG" | grep -q "tile states ringer=Vibrate" || { echo "FAIL: vibrate icon/state missing"; exit 1; }
 echo "$LOG" | grep -q "tile states ringer=Mute" || { echo "FAIL: mute icon/state missing"; exit 1; }
 echo "$LOG" | grep -q "tile states ringer=General" || { echo "FAIL: general icon/state missing"; exit 1; }
@@ -222,6 +222,7 @@ sleep 3
 CUR=$("${ADB[@]}" shell dumpsys window displays | grep -m1 "cur=" || true)
 echo "Landscape display: $CUR"
 if echo "$CUR" | grep -q "cur=2400x1080"; then
+    sleep 1
     LOG=$("${ADB[@]}" logcat -d -s AssistantMenu:I)
     echo "$LOG" | grep -q "landscape=true" || { echo "FAIL: controller did not detect landscape"; exit 1; }
     read -r LBX LBY LBW LBH <<<"$(echo "$LOG" | python3 -c '

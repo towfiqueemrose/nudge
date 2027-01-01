@@ -484,6 +484,7 @@ class MainActivity : AppCompatActivity() {
     private fun nextMissingPermission(): String? = when {
         !isAccessibilityGranted() -> PERMISSION_ACCESSIBILITY
         !Settings.System.canWrite(this) -> PERMISSION_WRITE_SETTINGS
+        !isPermissionGranted(PERMISSION_DND) -> PERMISSION_DND
         else -> null
     }
 
@@ -498,9 +499,11 @@ class MainActivity : AppCompatActivity() {
         val accessibilityGranted = isAccessibilityGranted()
         val writeGranted = Settings.System.canWrite(this)
 
+        val dndGranted = isPermissionGranted(PERMISSION_DND)
         val missing = mutableListOf<String>()
         if (!accessibilityGranted) missing += "Accessibility (required for the floating menu and button actions)"
         if (!writeGranted) missing += "Modify system settings (optional, for Brightness and Auto-rotate)"
+        if (!dndGranted) missing += "Do Not Disturb access (needed for Mute sound mode)"
 
         val setupButton = findViewById<Button>(R.id.btnSetup)
         val needed = findViewById<TextView>(R.id.permissionsNeeded)
@@ -561,14 +564,18 @@ class MainActivity : AppCompatActivity() {
     private fun openWriteSettings() {
         runCatching {
             startActivity(
-                Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")),
+                Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )
         }.onFailure { toast("Could not open Modify system settings") }
     }
 
     private fun openDndSettings() {
         runCatching {
-            startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+            startActivity(
+                Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
         }.onFailure { toast("Could not open Do Not Disturb access") }
     }
 

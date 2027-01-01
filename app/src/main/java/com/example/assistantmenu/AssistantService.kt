@@ -27,6 +27,7 @@ class AssistantService : AccessibilityService() {
     private var magnifierEnabled = false
     private val mainHandler by lazy { android.os.Handler(mainLooper) }
     private val stateHandler by lazy { android.os.Handler(mainLooper) }
+    @Volatile private var soundModeRequest: Int = -1
     private val displayManager by lazy { getSystemService(DisplayManager::class.java) }
     @Volatile private var lastDisplayW = -1
     @Volatile private var lastDisplayH = -1
@@ -75,7 +76,9 @@ class AssistantService : AccessibilityService() {
                 if (stream != AudioManager.STREAM_RING && stream != AudioManager.STREAM_NOTIFICATION) return
             }
             val mode = currentSoundMode(this@AssistantService)
-            if (prefs.soundMode != mode) {
+            // Ignore broadcasts caused by our own in-flight request; they can report
+            // an intermediate DND/ringer state before the mode settles.
+            if (soundModeRequest < 0 && prefs.soundMode != mode) {
                 prefs.soundMode = mode
                 Log.i(TAG, "external sound mode changed -> $mode action=${intent.action}")
             }
@@ -264,74 +267,93 @@ class AssistantService : AccessibilityService() {
         setRingerMode(next)
     }
 
-    private fun setRingerMode(mode: Int) {
+    private val soundModeSettle = Runnable {
+        val mode = soundModeRequest
+        if (mode < 0) return@Runnable
+        val actual = currentSoundMode(this)
+        if (actual != mode) {
+            Log.i(TAG, "sound mode bounce detected req=$mode actual=$actual; reapplying")
+            runCatching { applyRingerMode(mode) }
+        }
+        soundModeRequest = -1
+        prefs.soundMode = currentSoundMode(this)
+        controller?.refreshTileStates()
+    }
+
+    private fun applyRingerMode(mode: Int) {
         val audio = getSystemService(AudioManager::class.java)
         val notifications = getSystemService(NotificationManager::class.java)
-        val dndGranted = runCatching { notifications.isNotificationPolicyAccessGranted }.getOrDefault(false)
-
         val ringMax = audio.getStreamMaxVolume(AudioManager.STREAM_RING)
         val notifMax = audio.getStreamMaxVolume(AudioManager.STREAM_NOTIFICATION)
         val ringNow = audio.getStreamVolume(AudioManager.STREAM_RING)
         val notifNow = audio.getStreamVolume(AudioManager.STREAM_NOTIFICATION)
 
-        val result = runCatching {
-            when (mode) {
-                AudioManager.RINGER_MODE_SILENT -> {
-                    // Save volumes before muting so General can restore them.
-                    if (ringNow > 0) prefs.savedRingVolume = ringNow
-                    if (notifNow > 0) prefs.savedNotificationVolume = notifNow
+        // Keep the last audible levels so General can restore them after Mute/Vibrate.
+        if (mode == AudioManager.RINGER_MODE_NORMAL) {
+            if (ringNow > 0) prefs.savedRingVolume = ringNow
+            if (notifNow > 0) prefs.savedNotificationVolume = notifNow
+        }
 
-                    if (dndGranted) {
-                        // Real silent with DND/policy access.
-                        runCatching { notifications.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_NONE) }
-                        audio.ringerMode = AudioManager.RINGER_MODE_SILENT
-                    } else {
-                        // No separate DND/Modes permission: mute by zeroing streams.
-                        // Some OEMs flip to VIBRATE when ring stream hits 0, so force NORMAL after muting.
-                        runCatching { audio.ringerMode = AudioManager.RINGER_MODE_NORMAL }
-                        runCatching { audio.setStreamVolume(AudioManager.STREAM_RING, 0, 0) }
-                        runCatching { audio.setStreamVolume(AudioManager.STREAM_NOTIFICATION, 0, 0) }
-                        runCatching { audio.setStreamVolume(AudioManager.STREAM_SYSTEM, 0, 0) }
-                        runCatching { audio.ringerMode = AudioManager.RINGER_MODE_NORMAL }
-                        // Re-apply mute in case mode change restored/affected streams.
-                        runCatching { audio.setStreamVolume(AudioManager.STREAM_RING, 0, 0) }
-                        runCatching { audio.setStreamVolume(AudioManager.STREAM_NOTIFICATION, 0, 0) }
-                        if (audio.ringerMode == AudioManager.RINGER_MODE_VIBRATE) {
-                            runCatching { audio.ringerMode = AudioManager.RINGER_MODE_NORMAL }
-                            runCatching { audio.setStreamVolume(AudioManager.STREAM_RING, 0, 0) }
-                            runCatching { audio.setStreamVolume(AudioManager.STREAM_NOTIFICATION, 0, 0) }
-                        }
-                    }
+        when (mode) {
+            AudioManager.RINGER_MODE_SILENT -> {
+                // Silent/Mute requires Notification policy (DND) access on Android 8+.
+                runCatching { notifications.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_NONE) }
+                runCatching { audio.ringerMode = AudioManager.RINGER_MODE_SILENT }
+            }
+            AudioManager.RINGER_MODE_VIBRATE -> {
+                if (notifications.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL) {
+                    runCatching { notifications.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL) }
                 }
-                AudioManager.RINGER_MODE_VIBRATE -> {
-                    if (dndGranted && notifications.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL) {
-                        runCatching { notifications.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL) }
-                    }
-                    // Ensure streams are non-zero so vibrate mode is meaningful if we came from muted silent.
-                    val vr = (prefs.savedRingVolume.takeIf { it > 0 } ?: ringNow).coerceIn(0, ringMax)
-                    val vn = (prefs.savedNotificationVolume.takeIf { it > 0 } ?: notifNow).coerceIn(0, notifMax)
-                    runCatching { if (ringMax > 0 && audio.getStreamVolume(AudioManager.STREAM_RING) == 0) audio.setStreamVolume(AudioManager.STREAM_RING, vr, 0) }
-                    runCatching { if (notifMax > 0 && audio.getStreamVolume(AudioManager.STREAM_NOTIFICATION) == 0) audio.setStreamVolume(AudioManager.STREAM_NOTIFICATION, vn, 0) }
-                    audio.ringerMode = AudioManager.RINGER_MODE_VIBRATE
+                runCatching { audio.ringerMode = AudioManager.RINGER_MODE_VIBRATE }
+            }
+            else -> { // NORMAL
+                if (notifications.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL) {
+                    runCatching { notifications.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL) }
                 }
-                else -> { // NORMAL
-                    if (dndGranted && notifications.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL) {
-                        runCatching { notifications.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL) }
-                    }
-                    audio.ringerMode = AudioManager.RINGER_MODE_NORMAL
-                    val restoreRing = (prefs.savedRingVolume.takeIf { it > 0 } ?: ringNow).coerceIn(1, ringMax.coerceAtLeast(1))
-                    val restoreNotif = (prefs.savedNotificationVolume.takeIf { it > 0 } ?: notifNow).coerceIn(1, notifMax.coerceAtLeast(1))
-                    runCatching { audio.setStreamVolume(AudioManager.STREAM_RING, restoreRing, 0) }
-                    runCatching { audio.setStreamVolume(AudioManager.STREAM_NOTIFICATION, restoreNotif, 0) }
-                }
+                runCatching { audio.ringerMode = AudioManager.RINGER_MODE_NORMAL }
+                val restoreRing = (prefs.savedRingVolume.takeIf { it > 0 } ?: ringNow).coerceIn(1, ringMax.coerceAtLeast(1))
+                val restoreNotif = (prefs.savedNotificationVolume.takeIf { it > 0 } ?: notifNow).coerceIn(1, notifMax.coerceAtLeast(1))
+                runCatching { audio.setStreamVolume(AudioManager.STREAM_RING, restoreRing, 0) }
+                runCatching { audio.setStreamVolume(AudioManager.STREAM_NOTIFICATION, restoreNotif, 0) }
+            }
+        }
+    }
+
+    private fun setRingerMode(mode: Int) {
+        val audio = getSystemService(AudioManager::class.java)
+        val notifications = getSystemService(NotificationManager::class.java)
+        val dndGranted = runCatching { notifications.isNotificationPolicyAccessGranted }.getOrDefault(false)
+
+        if (!dndGranted) {
+            // Without Do Not Disturb access Android blocks RINGER_MODE_SILENT with a
+            // SecurityException, and zeroing streams only bounces the phone into
+            // VIBRATE. Ask for access instead of faking Mute and trapping the cycle.
+            if (mode == AudioManager.RINGER_MODE_SILENT) {
+                Log.i(TAG, "sound mode needs DND access for Mute")
+                requestDndAccess()
+                return
+            }
+            if (notifications.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL) {
+                // DND is on from another source; without policy access we cannot clear it.
+                toast("Allow Do Not Disturb access to change sound modes")
+                requestDndAccess()
+                return
             }
         }
 
+        soundModeRequest = mode
+        mainHandler.removeCallbacks(soundModeSettle)
+        val result = runCatching { applyRingerMode(mode) }
+
+        // Some devices process DND/filter changes asynchronously and bounce the ringer
+        // mode back. Re-apply once after broadcasts settle so a second tap isn't needed.
+        mainHandler.postDelayed(soundModeSettle, 350L)
+
         if (result.isSuccess) {
-            prefs.soundMode = mode
+            prefs.soundMode = currentSoundMode(this)
             Log.i(
                 TAG,
-                "sound mode set req=$mode pref=${prefs.soundMode} actual=${audio.ringerMode} ring=${audio.getStreamVolume(AudioManager.STREAM_RING)}/$ringMax notif=${audio.getStreamVolume(AudioManager.STREAM_NOTIFICATION)}/$notifMax filter=${runCatching { notifications.currentInterruptionFilter }.getOrDefault(-1)} dnd=$dndGranted",
+                "sound mode set req=$mode pref=${prefs.soundMode} actual=${audio.ringerMode} ring=${audio.getStreamVolume(AudioManager.STREAM_RING)}/${audio.getStreamMaxVolume(AudioManager.STREAM_RING)} notif=${audio.getStreamVolume(AudioManager.STREAM_NOTIFICATION)}/${audio.getStreamMaxVolume(AudioManager.STREAM_NOTIFICATION)} filter=${runCatching { notifications.currentInterruptionFilter }.getOrDefault(-1)} dnd=$dndGranted",
             )
         } else {
             val err = result.exceptionOrNull()
@@ -339,6 +361,19 @@ class AssistantService : AccessibilityService() {
             toast("Sound mode failed: ${err?.javaClass?.simpleName ?: "unknown"}")
         }
         controller?.refreshTileStates()
+    }
+
+    private fun requestDndAccess() {
+        toast("Allow Do Not Disturb access to use Mute")
+        startActivity(
+            Intent(this, MainActivity::class.java)
+                .addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP,
+                )
+                .putExtra(MainActivity.EXTRA_OPEN_DND_SETTINGS, true),
+        )
     }
 
     private fun setBrightness(value: Int) {

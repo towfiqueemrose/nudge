@@ -43,9 +43,9 @@ NUDGE uses only the permissions needed for the features above:
 
 - **Accessibility Service** (required): shows the overlay and performs global actions (Back/Home/Recents/Power/Lock/Notifications/Quick settings/Screenshot/Magnifier).
 - **Modify system settings** (`WRITE_SETTINGS`, optional): needed for Brightness slider and Auto-rotate toggle.
-- **Notification policy access** (`ACCESS_NOTIFICATION_POLICY`, declared): used when available for real DND/silent behavior on supported devices. On devices that block silent/DND mode changes without this access, NUDGE falls back to a no-extra-permission mute workaround for the Sound tile.
+- **Notification policy access** (`ACCESS_NOTIFICATION_POLICY`, optional but recommended): required by Android for the Sound tile's Mute mode. Without it, General ↔ Vibrate works, but tapping Mute opens Do Not Disturb access settings instead of faking a mute that would get stuck in Vibrate.
 
-The app shows a permission prompt on launch when required accessibility permission is missing.
+The app shows a permission prompt on launch when required accessibility permission is missing, and lists Do Not Disturb access in its permission card until granted.
 
 ## Build
 
